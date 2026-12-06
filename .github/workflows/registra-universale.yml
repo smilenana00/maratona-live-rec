@@ -1,0 +1,124 @@
+name: Registra Stream Universale su MEGA
+
+on:
+  workflow_dispatch:
+    inputs:
+      stream_url:
+        description: 'Inserisci il link completo del sito o della live'
+        required: true
+        default: 'https://www.vinculotv.it/w/5CUvUMMRfanf4rgQLHeEV'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 1. Pulizia PROFONDA (~46 GB liberi)
+      - name: Libera Spazio Disco (Pulizia Profonda)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      # 2. STAMPA LO SPAZIO OTTENUTO NEL LOG
+      - name: Verifica Spazio Disco Disponibile
+        run: |
+          echo "=========================================="
+          echo "SPAZIO DISPONIBILE SUL SERVER GITHUB:"
+          df -h / | awk 'NR==2 {print "Liberi: " $4 " su " $2 " totali"}'
+          echo "=========================================="
+
+      # 3. Installazione Dipendenze (FFmpeg ufficiale + Python tools)
+      - name: Installazione Dipendenze
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          pip install streamlink yt-dlp rclone-python
+          
+          if ! command -v rclone &> /dev/null; then
+            curl https://rclone.org/install.sh | sudo bash
+          fi
+
+      # 4. Configurazione Rclone con MEGA
+      - name: Configurazione Rclone con MEGA
+        env:
+          MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+          MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+        run: |
+          mkdir -p ~/.config/rclone
+          rclone config create mega mega user "$MEGA_EMAIL" pass "$MEGA_PASSWORD"
+
+      # 5. Registrazione Locale e Upload su MEGA
+      - name: Registrazione Locale e Upload su MEGA
+        env:
+          URL: ${{ github.event.inputs.stream_url }}
+        run: |
+          if [ -z "$URL" ]; then
+            URL="https://www.vinculotv.it/w/5CUvUMMRfanf4rgQLHeEV"
+          fi
+
+          TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+          RAW_PREFIX="raw_stream_univ_${TIMESTAMP}"
+          FINAL_FILE="stream_univ_${TIMESTAMP}.mp4"
+
+          echo "Avvio cattura universale da: $URL"
+
+          # Tentativo 1: yt-dlp con downloader nativo (priorità per PeerTube/HLS)
+          echo "Uso yt-dlp con downloader nativo..."
+          timeout 5h yt-dlp --no-part --no-live-from-start --downloader "m3u8:native" --downloader "http:native" "$URL" -o "${RAW_PREFIX}.%(ext)s" || true
+
+          # Cerca qualsiasi file creato da yt-dlp con quel prefisso (es. .mp4 o .mkv)
+          DOWNLOADED_FILE=$(ls ${RAW_PREFIX}.* 2>/dev/null | head -n 1 || true)
+
+          # Tentativo 2: Se yt-dlp non ha creato file, usa Streamlink (Twitch, Kick, ecc.)
+          if [ -z "$DOWNLOADED_FILE" ] || [ ! -s "$DOWNLOADED_FILE" ]; then
+            echo "yt-dlp non ha generato file validi, provo con Streamlink..."
+            timeout 5h streamlink --retry-streams 30 "$URL" best -o "${RAW_PREFIX}.mp4" || true
+            DOWNLOADED_FILE=$(ls ${RAW_PREFIX}.* 2>/dev/null | head -n 1 || true)
+          fi
+
+          # Ottimizzazione e Upload se il file esiste ed è valido
+          if [ -n "$DOWNLOADED_FILE" ] && [ -s "$DOWNLOADED_FILE" ]; then
+            echo "Registrazione conclusa ($DOWNLOADED_FILE). Ottimizzazione in MP4..."
+            ffmpeg -i "$DOWNLOADED_FILE" -c copy -movflags +faststart "$FINAL_FILE"
+            
+            rm -f "$DOWNLOADED_FILE"
+
+            echo "Caricamento del file su MEGA tramite Rclone..."
+            rclone copy "$FINAL_FILE" mega: -P
+            rm -f "$FINAL_FILE"
+            echo "Caricamento su MEGA completato con successo!"
+          else
+            echo "Nessun flusso video valido rilevato o file vuoto."
+          fi
+
+      # 6. Controllo se il flusso continua e Riavvio Automatico
+      - name: Controlla se la live è attiva e Riavvia
+        if: always()
+        env:
+          URL: ${{ github.event.inputs.stream_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$URL" ]; then
+            URL="https://www.vinculotv.it/w/5CUvUMMRfanf4rgQLHeEV"
+          fi
+
+          echo "Verifica stato del flusso su $URL..."
+          if yt-dlp --simulate "$URL" > /dev/null 2>&1 || streamlink --stream-url "$URL" best > /dev/null 2>&1; then
+            echo "🔴 Il flusso è ancora ONLINE! Riavvio un nuovo workflow per la parte successiva..."
+            gh workflow run "Registra Stream Universale su MEGA" -f stream_url="$URL"
+          else
+            echo "🟢 Il flusso è OFFLINE o terminato. Operazione completata!"
+          fi

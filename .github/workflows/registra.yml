@@ -1,0 +1,105 @@
+name: Registra Live Twitch su MEGA
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Nome del canale Twitch (es. billybella_)'
+        required: true
+        default: 'billybella_'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step necessario per il funzionamento di 'gh workflow run' alla fine
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 1. Pulizia PROFONDA (~46 GB liberi)
+      - name: Libera Spazio Disco (Pulizia Profonda)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      # 2. STAMPA LO SPAZIO OTTENUTO NEL LOG
+      - name: Verifica Spazio Disco Disponibile
+        run: |
+          echo "=========================================="
+          echo "SPAZIO DISPONIBILE SUL SERVER GITHUB:"
+          df -h / | awk 'NR==2 {print "Liberi: " $4 " su " $2 " totali"}'
+          echo "=========================================="
+
+      # 3. Installazione Dipendenze (Istantanea)
+      - name: Installazione Dipendenze
+        run: |
+          # Installazione mirata di ffmpeg senza aggiornare repository lenti
+          sudo apt-get install -y --no-install-recommends ffmpeg curl
+          
+          python -m pip install --upgrade pip
+          pip install streamlink rclone-python
+
+          # Installazione Rclone CLI
+          if ! command -v rclone &> /dev/null; then
+            curl https://rclone.org/install.sh | sudo bash
+          fi
+
+      # 4. Configurazione Rclone
+      - name: Configurazione Rclone con MEGA
+        env:
+          MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+          MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+        run: |
+          mkdir -p ~/.config/rclone
+          rclone config create mega mega user "$MEGA_EMAIL" pass "$MEGA_PASSWORD"
+
+      # 5. Registrazione con LIMITE di 5 Ore
+      - name: Registrazione Locale e Upload su MEGA
+        env:
+          CHANNEL: ${{ github.event.inputs.channel }}
+        run: |
+          BASENAME="live_${CHANNEL}_$(date +%Y%m%d_%H%M%S)"
+          RAW_FILE="raw_${BASENAME}.mp4"
+          FINAL_FILE="${BASENAME}.mp4"
+          
+          echo "Inizio monitoraggio/registrazione di $CHANNEL..."
+          
+          timeout 5h streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
+          
+          if [ -f "$RAW_FILE" ]; then
+            echo "Registrazione blocco conclusa. Ottimizzazione..."
+            ffmpeg -i "$RAW_FILE" -c copy -movflags +faststart "$FINAL_FILE"
+            rm "$RAW_FILE"
+
+            echo "Caricamento del file su MEGA..."
+            rclone copy "$FINAL_FILE" mega:
+            echo "Caricamento completato con successo!"
+          else
+            echo "Nessuna registrazione effettuata."
+          fi
+
+      # 6. Controllo se la live continua e Riavvio Automatico
+      - name: Controlla se la live è ancora attiva e Riavvia
+        if: always()
+        env:
+          CHANNEL: ${{ github.event.inputs.channel }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Verifica stato del canale $CHANNEL..."
+          if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
+            echo "🔴 Lo streamer è ancora ONLINE! Riavvio un nuovo workflow per la parte successiva..."
+            gh workflow run "Registra Live Twitch su MEGA" -f channel="$CHANNEL"
+          else
+            echo "🟢 Lo streamer è OFFLINE. Operazione completata con successo!"
+          fi

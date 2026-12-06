@@ -1,0 +1,27 @@
+name: Sincronizzazione Trakt su MEGA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica il codice dal repository
+        uses: actions/checkout@v3
+
+      - name: Configura l'ambiente Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: Installa i pacchetti necessari
+        run: |
+          pip install requests mega-py ezodf lxml feedparser beautifulsoup4
+
+      - name: Esegui lo Script di Sincronizzazione
+        env:
+          TRAKT_USERNAME: ${{ secrets.TRAKT_USERNAME }}
+          MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+          MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+        run: python sync_trakt.py
