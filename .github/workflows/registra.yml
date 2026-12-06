@@ -75,7 +75,7 @@ jobs:
           
           echo "Inizio monitoraggio/registrazione di $CHANNEL..."
           
-          timeout 5h streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
+          timeout 30s streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
           
           if [ -f "$RAW_FILE" ]; then
             echo "Registrazione blocco conclusa. Ottimizzazione..."
