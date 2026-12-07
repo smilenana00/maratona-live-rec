@@ -83,7 +83,7 @@ jobs:
             rm "$RAW_FILE"
 
             echo "Caricamento del file su MEGA..."
-            rclone copy "$FINAL_FILE" mega: -P --stats 15s --stats-one-line
+            rclone copy "$FINAL_FILE" mega: -v --stats 15s
             echo "Caricamento completato con successo!"
           else
             echo "Nessuna registrazione effettuata."
