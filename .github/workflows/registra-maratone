@@ -64,19 +64,40 @@ jobs:
           mkdir -p ~/.config/rclone
           rclone config create mega mega user "$MEGA_EMAIL" pass "$MEGA_PASSWORD"
 
-      # 5. Registrazione con LIMITE di 5 Ore
+      # 5. Registrazione 5 Ore + Staffetta a 4h 56m + Upload su MEGA
       - name: Registrazione Locale e Upload su MEGA
         env:
           CHANNEL: ${{ github.event.inputs.channel }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           BASENAME="live_${CHANNEL}_$(date +%Y%m%d_%H%M%S)"
           RAW_FILE="raw_${BASENAME}.mp4"
           FINAL_FILE="${BASENAME}.mp4"
           
+          # Avvia il blocco successivo a 4h 56m (296m) per evitare buchi
+          (
+            sleep 5m
+            if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
+              echo "🔄 Avvio preventivo del blocco successivo..."
+              gh workflow run "Registra Live Twitch MEGA - Staffetta" -f channel="$CHANNEL"
+              touch /tmp/next_already_triggered
+            fi
+          ) &
+          HANDOFF_PID=$!
+
           echo "Inizio monitoraggio/registrazione di $CHANNEL..."
+          timeout 8m streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
           
-          timeout 5h streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
-          
+          kill $HANDOFF_PID 2>/dev/null || true
+
+          # 6. Controllo di riserva se la live continua prima dell'upload
+          if [ ! -f /tmp/next_already_triggered ]; then
+            if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
+              echo "🔴 Live ancora attiva: avvio immediato blocco successivo..."
+              gh workflow run "Registra Live Twitch MEGA - Staffetta" -f channel="$CHANNEL"
+            fi
+          fi
+
           if [ -f "$RAW_FILE" ]; then
             echo "Registrazione blocco conclusa. Ottimizzazione..."
             ffmpeg -i "$RAW_FILE" -c copy -movflags +faststart "$FINAL_FILE"
@@ -87,19 +108,4 @@ jobs:
             echo "Caricamento completato con successo!"
           else
             echo "Nessuna registrazione effettuata."
-          fi
-
-      # 6. Controllo se la live continua e Riavvio Automatico
-      - name: Controlla se la live è ancora attiva e Riavvia
-        if: always()
-        env:
-          CHANNEL: ${{ github.event.inputs.channel }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "Verifica stato del canale $CHANNEL..."
-          if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
-            echo "🔴 Lo streamer è ancora ONLINE! Riavvio un nuovo workflow per la parte successiva..."
-            gh workflow run "Registra Live Twitch su MEGA" -f channel="$CHANNEL"
-          else
-            echo "🟢 Lo streamer è OFFLINE. Operazione completata con successo!"
           fi
