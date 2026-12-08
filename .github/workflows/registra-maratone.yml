@@ -70,7 +70,7 @@ jobs:
           
           # Avvia il blocco successivo a 4h 56m (296m) per evitare buchi
           (
-            sleep 5m
+            sleep 295m
             if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
               echo "🔄 Avvio preventivo del blocco successivo..."
               gh workflow run "Registra Live Twitch MEGA - Staffetta" -f channel="$CHANNEL"
@@ -80,7 +80,7 @@ jobs:
           HANDOFF_PID=$!
 
           echo "Inizio monitoraggio/registrazione di $CHANNEL..."
-          timeout 8m streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
+          timeout 5h streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
           
           kill $HANDOFF_PID 2>/dev/null || true
 
