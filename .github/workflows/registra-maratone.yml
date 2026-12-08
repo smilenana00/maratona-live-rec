@@ -21,17 +21,11 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 1. Pulizia PROFONDA (~46 GB liberi)
-      - name: Libera Spazio Disco (Pulizia Profonda)
-        uses: jlumbroso/free-disk-space@main
-        with:
-          tool-cache: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      # 2. Pulizia Rapida Sempre Attiva (~5 secondi)
+      - name: Pulizia Rapida Spazio Disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h / | awk 'NR==2 {print "Spazio libero dopo pulizia: " $4 " su " $2}'
 
       # 2. STAMPA LO SPAZIO OTTENUTO NEL LOG
       - name: Verifica Spazio Disco Disponibile
