@@ -1,0 +1,89 @@
+name: Registra Live Twitch MEGA - Staffetta
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Nome del canale Twitch (es. billybella_)'
+        required: true
+        default: 'billybella_'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Verifica Spazio Disco Disponibile
+        run: |
+          echo "=========================================="
+          df -h / | awk 'NR==2 {print "Liberi: " $4 " su " $2 " totali"}'
+          echo "=========================================="
+
+      - name: Installazione Dipendenze
+        run: |
+          if ! command -v ffmpeg &> /dev/null; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          pip install -q streamlink
+          if ! command -v rclone &> /dev/null; then
+            curl -s https://rclone.org/install.sh | sudo bash
+          fi
+
+      - name: Configurazione Rclone con MEGA
+        env:
+          MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+          MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+        run: |
+          mkdir -p ~/.config/rclone
+          rclone config create mega mega user "$MEGA_EMAIL" pass "$MEGA_PASSWORD"
+
+      - name: Registrazione Locale e Upload su MEGA
+        env:
+          CHANNEL: ${{ github.event.inputs.channel }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BASENAME="live_${CHANNEL}_$(date +%Y%m%d_%H%M%S)"
+          RAW_FILE="raw_${BASENAME}.mp4"
+          FINAL_FILE="${BASENAME}.mp4"
+          
+          # Avvia il blocco successivo a 4h 56m (296m) per evitare buchi
+          (
+            sleep 296m
+            if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
+              echo "🔄 Avvio preventivo del blocco successivo..."
+              gh workflow run "Registra Live Twitch MEGA - Staffetta" -f channel="$CHANNEL"
+              touch /tmp/next_already_triggered
+            fi
+          ) &
+          HANDOFF_PID=$!
+
+          echo "Inizio monitoraggio/registrazione di $CHANNEL..."
+          timeout 5h streamlink --retry-streams 30 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
+          
+          kill $HANDOFF_PID 2>/dev/null || true
+
+          if [ ! -f /tmp/next_already_triggered ]; then
+            if streamlink --stream-url "twitch.tv/$CHANNEL" best > /dev/null 2>&1; then
+              echo "🔴 Live ancora attiva: avvio immediato blocco successivo..."
+              gh workflow run "Registra Live Twitch MEGA - Staffetta" -f channel="$CHANNEL"
+            fi
+          fi
+
+          if [ -f "$RAW_FILE" ]; then
+            echo "Registrazione blocco conclusa. Ottimizzazione..."
+            ffmpeg -i "$RAW_FILE" -c copy -movflags +faststart "$FINAL_FILE"
+            rm "$RAW_FILE"
+
+            echo "Caricamento del file su MEGA..."
+            rclone copy "$FINAL_FILE" mega: -v --stats 15s
+            echo "Caricamento completato con successo!"
+          else
+            echo "Nessuna registrazione effettuata."
+          fi
