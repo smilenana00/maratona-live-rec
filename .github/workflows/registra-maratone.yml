@@ -35,12 +35,25 @@ jobs:
           df -h / | awk 'NR==2 {print "Liberi: " $4 " su " $2 " totali"}'
           echo "=========================================="
 
-      # 3. Installazione Dipendenze (Istantanea)
+      # 3. Installazione Dipendenze (con 3 riprove su apt-get)
       - name: Installazione Dipendenze
         run: |
-          # Installazione mirata di ffmpeg senza aggiornare repository lenti
-          sudo apt-get update && sudo apt-get -o Acquire::http::Timeout="15" install -y --no-install-recommends ffmpeg curl
-          
+          APT_OK=0
+          for i in 1 2 3; do
+            echo "Tentativo APT $i/3..."
+            if sudo apt-get update && sudo apt-get -o Acquire::http::Timeout="15" install -y --no-install-recommends ffmpeg curl; then
+              APT_OK=1
+              break
+            fi
+            echo "Tentativo APT $i/3 fallito, riprovo tra 5 secondi..."
+            sleep 5
+          done
+
+          if [ "$APT_OK" -ne 1 ]; then
+            echo "Errore: installazione pacchetti APT fallita dopo 3 tentativi."
+            exit 1
+          fi
+
           python -m pip install --upgrade pip
           pip install streamlink rclone-python
 
@@ -67,7 +80,7 @@ jobs:
           BASENAME="live_${CHANNEL}_$(date +%Y%m%d_%H%M%S)"
           RAW_FILE="raw_${BASENAME}.mp4"
           FINAL_FILE="${BASENAME}.mp4"
-          
+
           # Avvia il blocco successivo a 4h 56m (296m) per evitare buchi
           (
             sleep 2m
@@ -81,7 +94,7 @@ jobs:
 
           echo "Inizio monitoraggio/registrazione di $CHANNEL..."
           timeout --kill-after=10s 5m streamlink --retry-streams 10 --retry-max 0 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
-          
+
           kill $HANDOFF_PID 2>/dev/null || true
 
           # 6. Controllo di riserva se la live continua prima dell'upload
