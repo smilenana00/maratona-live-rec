@@ -39,7 +39,7 @@ jobs:
       - name: Installazione Dipendenze
         run: |
           # Installazione mirata di ffmpeg senza aggiornare repository lenti
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg curl
+          sudo apt-get update && sudo apt-get -o Acquire::http::Timeout="15" install -y --no-install-recommends ffmpeg curl
           
           python -m pip install --upgrade pip
           pip install streamlink rclone-python
