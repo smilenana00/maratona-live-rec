@@ -93,7 +93,7 @@ jobs:
           HANDOFF_PID=$!
 
           echo "Inizio monitoraggio/registrazione di $CHANNEL..."
-          timeout --kill-after=10s 1m streamlink --retry-streams 10 --retry-max 0 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
+          timeout --kill-after=10s 5h streamlink --retry-streams 10 --retry-max 0 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
 
           kill $HANDOFF_PID 2>/dev/null || true
 
