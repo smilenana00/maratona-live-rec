@@ -93,7 +93,7 @@ jobs:
           HANDOFF_PID=$!
 
           echo "Inizio monitoraggio/registrazione di $CHANNEL..."
-          timeout --kill-after=10s 5h streamlink --retry-streams 10 --retry-max 0 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
+          timeout --kill-after=10s 1m streamlink --retry-streams 10 --retry-max 0 "twitch.tv/$CHANNEL" best -o "$RAW_FILE" || true
 
           kill $HANDOFF_PID 2>/dev/null || true
 
@@ -111,7 +111,7 @@ jobs:
             rm "$RAW_FILE"
 
             echo "Caricamento del file su MEGA..."
-            rclone copy "$FINAL_FILE" mega: -v --stats 15s --retries 5 --low-level-retries 10
+            rclone copy "$FINAL_FILE" mega: -v --stats 15s --transfers 1 --tpslimit 2 --retries 5 --low-level-retries 10
             echo "Caricamento completato con successo!"
           else
             echo "Nessuna registrazione effettuata."
